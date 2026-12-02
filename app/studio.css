@@ -224,7 +224,7 @@ button,input,textarea,select{font:inherit;color:inherit}
 .meta dd{margin:0;color:var(--ink);font-weight:600}
 .compare{position:relative;max-width:100%;max-height:70vh;user-select:none}
 .compare img{max-height:70vh}
-.compare .after{position:absolute;inset:0;overflow:hidden}
+.compare .after{position:absolute;inset:0;overflow:hidden;background:repeating-conic-gradient(#e9e5f5 0 25%,#fff 0 50%) 0 0/20px 20px}
 .compare .after img{position:absolute;left:0;top:0;height:100%;width:auto;max-width:none}
 .compare .bar{position:absolute;top:0;bottom:0;width:2px;background:#fff;box-shadow:0 0 6px rgba(0,0,0,.4)}
 .compare .bar::after{content:"⇆";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:34px;height:34px;border-radius:50%;background:#fff;display:grid;place-items:center;color:var(--brand);font-weight:800}

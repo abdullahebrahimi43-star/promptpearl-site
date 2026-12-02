@@ -620,7 +620,7 @@
     else if (g.status === 'failed') body = '<div class="empty"><h3>This one didn\'t work</h3><p>' + esc(g.error_message || 'Something went wrong.') + ' Your credits were refunded.</p></div>';
     else if (g.status !== 'completed') {
       body = '<div class="working"><div class="spinner"></div><h3>' + (kind === 'video' ? 'Making your video…' : kind === 'photo' ? 'Editing your photo…' : 'Creating your picture…') + '</h3><p>' +
-        (kind === 'video' ? 'Videos take 1 to 3 minutes. You can keep working — it will be saved in My Creations.' : 'This usually takes 10 to 30 seconds.') + '</p><div class="progress"><i></i></div></div>';
+        (kind === 'video' ? 'Videos take 2 to 5 minutes. You can keep working — it will be saved in My Creations.' : 'This usually takes 10 to 30 seconds.') + '</p><div class="progress"><i></i></div></div>';
     } else {
       var media = g.generation_type === 'video' ? '<video class="result" src="' + esc(g.url) + '" controls autoplay loop playsinline></video>'
         : (kind === 'photo' && g.source_url ? compareHtml(g.source_url, g.url) : '<img class="result" src="' + esc(g.url) + '" alt="Result">');
