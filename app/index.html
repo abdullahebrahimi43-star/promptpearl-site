@@ -1,37 +1,28 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <base href="/app/">
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="PromptPearl AI turns your ideas into pictures, videos and cartoon episodes with voices, music and subtitles.">
-  <meta name="theme-color" content="#0E0A2E">
-  <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="PromptPearl">
-  <link rel="apple-touch-icon" href="icons/Icon-192.png">
-  <link rel="icon" type="image/png" href="favicon.png">
-  <link rel="manifest" href="manifest.json">
-  <title>PromptPearl AI</title>
-  <style>
-    html, body { margin: 0; height: 100%; background: #0E0A2E; }
-    #loading { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
-      gap: 18px; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #C9BFF0; }
-    #loading img { width: 96px; height: 96px; border-radius: 22px; box-shadow: 0 10px 40px rgba(139, 92, 246, .45);
-      animation: pulse 1.6s ease-in-out infinite; }
-    #loading p { margin: 0; font-size: 15px; letter-spacing: .2px; }
-    @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PromptPearl Studio · Create with AI</title>
+<meta name="description" content="Create AI pictures, videos, photo edits and social media packs in your browser with PromptPearl AI.">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="img/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="studio.css?v=1">
+<script>
+  // The old phone-style web app used a service worker; remove it so this new studio always loads.
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.getRegistrations().then(function (rs) { rs.forEach(function (r) { r.unregister(); }); }).catch(function () {});
+  }
+</script>
 </head>
 <body>
-  <div id="loading"><img src="icons/logo-160.png" alt="PromptPearl"><p>Loading PromptPearl AI…</p></div>
-  <script>
-    window.addEventListener('flutter-first-frame', function () {
-      var el = document.getElementById('loading');
-      if (el) el.remove();
-    });
-  </script>
-  <script src="flutter_bootstrap.js" async></script>
+<div id="app"><div class="loading-screen"><div class="spinner"></div></div></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="config.js?v=1"></script>
+<script src="studio.js?v=1"></script>
 </body>
 </html>
