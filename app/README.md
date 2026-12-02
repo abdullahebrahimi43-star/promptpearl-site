@@ -7,4 +7,4 @@ The website version of PromptPearl AI at https://promptpearl.app/app/ — a clas
 - `config.js` holds PUBLIC values only (Supabase URL + anon key, API address) — the same ones inside the phone app.
 - To publish: copy this folder into `promptpearl-site/app/` and push.
 - Web payments: "coming soon" until Stripe / RevenueCat Web Billing is added.
-- Cartoon Studio on the web: coming next (phone app for now).
+- Cartoon Studio on the web: characters, stories, storyboard (draw/animate/voice, bulk), episode builder.

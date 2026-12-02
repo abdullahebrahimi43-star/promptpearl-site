@@ -336,7 +336,7 @@
   function renderShell(r) {
     var name = r.name;
     var nav = [['', 'Dashboard'], ['image', 'Create'], ['creations', 'My Creations'], ['credits', 'Plans & Credits']];
-    var toolPage = ['image', 'video', 'photo', 'social', 'cartoon'].indexOf(name) >= 0;
+    var toolPage = ['image', 'video', 'photo', 'social', 'cartoon'].indexOf(name.split('/')[0]) >= 0;
     var navOn = function (k) { return k === name || (k === 'image' && toolPage); };
     var initial = esc(firstName().charAt(0).toUpperCase());
     $('#app').innerHTML =
@@ -361,7 +361,7 @@
     $('#burger').onclick = function () { $('#mainnav').classList.toggle('open'); };
     var pages = { '': pageDashboard, image: pageImage, video: pageVideo, photo: pagePhoto, social: pageSocial, cartoon: pageCartoon,
       creations: pageCreations, credits: pageCredits, profile: pageProfile };
-    (pages[name] || pageDashboard)(r);
+    (pages[name.split('/')[0]] || pageDashboard)(r);
     window.scrollTo(0, 0);
   }
   function isDark() { return document.documentElement.getAttribute('data-theme') === 'dark'; }
@@ -960,15 +960,416 @@
     }
   }
 
-  // ---------------------------------------------------------------- cartoon studio (web version coming next)
-  function pageCartoon() {
+  // ---------------------------------------------------------------- cartoon studio
+  // #/cartoon (stories + characters), #/cartoon/new (new story), #/cartoon/story?id=… (storyboard and episode)
+  var CT = { tab: 'stories', chars: null, projects: null, project: null, timer: null, audio: null, playing: null, queue: false, starting: {}, voicing: {} };
+  function ccat() { return S.cat.cartoon || { styles: [], languages: [], scene_counts: [6], voices: [], music_moods: [], aspect_ratios: ['16:9', '9:16'] }; }
+  function voiceLabel(k) { var v = ccat().voices.filter(function (x) { return x.key === k; })[0]; return v ? v.label : (k || 'Default'); }
+  function voiceOptions(cur) {
+    return ccat().voices.map(function (v) { return '<option value="' + esc(v.key) + '"' + (v.key === cur ? ' selected' : '') + '>' + esc(v.label) + '</option>'; }).join('');
+  }
+  function stopAudio() {
+    CT.queue = false;
+    if (CT.audio) { CT.audio.pause(); CT.audio = null; }
+    CT.playing = null;
+    $$('[data-line].on').forEach(function (b) { b.classList.remove('on'); });
+  }
+  function playUrl(url, btn) {
+    return new Promise(function (done) {
+      if (CT.audio) CT.audio.pause();
+      var a = new Audio(url);
+      CT.audio = a; CT.playing = url;
+      if (btn) btn.classList.add('on');
+      function end() { if (btn) btn.classList.remove('on'); if (CT.audio === a) { CT.audio = null; CT.playing = null; } done(); }
+      a.onended = end; a.onerror = end; a.onpause = end;
+      a.play().catch(end);
+    });
+  }
+  async function listenVoice(key, btn) {
+    try {
+      if (btn) btn.disabled = true;
+      var r = await api('/v1/cartoon/voices/' + encodeURIComponent(key) + '/sample');
+      stopAudio();
+      await playUrl(r.url);
+    } catch (e) { err(e); }
+    if (btn) btn.disabled = false;
+  }
+  function clearCartoonTimer() { if (CT.timer) { clearTimeout(CT.timer); CT.timer = null; } }
+  window.addEventListener('hashchange', function () { clearCartoonTimer(); stopAudio(); });
+
+  function pageCartoon(r) {
+    var sub = r.name.split('/')[1] || '';
+    if (sub === 'new') return pageNewStory();
+    if (sub === 'story' && r.q.id) return pageStory(r.q.id);
     $('#main').innerHTML = withSidebar('cartoon',
-      head('Create', 'AI Cartoon Studio', 'Create characters, write a story, draw every scene and get one finished episode with voices, music and subtitles.') +
-      '<div class="panel pad" style="display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:center">' +
-        '<div><h2 style="margin-bottom:10px">Coming to the website very soon</h2><p class="muted">We are bringing the full Cartoon Studio to the web. Until then, make your cartoon episodes in the PromptPearl app on your phone — your episodes appear in My Creations here too.</p>' +
-        '<div class="row wrap" style="margin-top:18px"><a class="btn grad" href="#/image">' + I.image + 'Make a picture meanwhile</a><a class="btn" href="' + C.site + '/get.html" target="_blank" rel="noopener">Get the phone app</a></div></div>' +
-        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><img src="img/bus_wave.jpg" style="border-radius:14px" alt=""><img src="img/tree.jpg" style="border-radius:14px" alt=""><img src="img/bus_sing.jpg" style="border-radius:14px" alt=""><img src="img/kite_run.jpg" style="border-radius:14px" alt=""></div>' +
-      '</div>');
+      head('Create', 'AI Cartoon Studio', 'Create your characters once, write a story, draw every scene, add voices and music, and get one finished episode.') +
+      '<div class="row wrap" style="margin-bottom:18px"><div class="tabs grow" id="cttabs" style="margin:0">' +
+        '<button data-t="stories" class="' + (CT.tab === 'stories' ? 'on' : '') + '">Stories</button><button data-t="characters" class="' + (CT.tab === 'characters' ? 'on' : '') + '">Characters</button></div>' +
+        '<button class="btn" id="newchar">' + I.cartoon + 'New character</button><a class="btn grad" href="#/cartoon/new">' + I.spark + 'New story</a></div>' +
+      '<div id="ctbody"></div>');
+    $('#cttabs').onclick = function (e) { var b = e.target.closest('[data-t]'); if (!b) return; CT.tab = b.getAttribute('data-t'); $$('#cttabs button').forEach(function (x) { x.classList.toggle('on', x === b); }); drawCartoonHome(); };
+    $('#newchar').onclick = newCharacterModal;
+    drawCartoonHome();
+    loadCartoonHome();
+  }
+  async function loadCartoonHome() {
+    try {
+      var res = await Promise.all([api('/v1/cartoon/characters'), api('/v1/cartoon/projects')]);
+      CT.chars = res[0].items || []; CT.projects = res[1].items || [];
+    } catch (e) { err(e); CT.chars = CT.chars || []; CT.projects = CT.projects || []; }
+    if (route().name === 'cartoon') drawCartoonHome();
+    // AI-designed characters take a little while: look again until they are ready.
+    if (CT.chars.some(function (c) { return c.status !== 'completed' && c.status !== 'failed'; }) && route().name === 'cartoon') {
+      clearCartoonTimer(); CT.timer = setTimeout(loadCartoonHome, 5000);
+    }
+  }
+  function drawCartoonHome() {
+    var box = $('#ctbody');
+    if (!box) return;
+    if (CT.chars === null) { box.innerHTML = '<div class="blank"><div class="spinner"></div>Loading your studio…</div>'; return; }
+    if (CT.tab === 'characters') {
+      box.innerHTML = CT.chars.length ? '<div class="charset">' + CT.chars.map(function (c) {
+        var pic = c.status === 'completed' && c.image_url ? '<img src="' + esc(c.image_url) + '" alt="">'
+          : '<div class="state">' + (c.status === 'failed' ? 'Design failed — credits refunded' : '<div><div class="spinner" style="width:28px;height:28px;border-width:3px;margin-bottom:8px"></div>Designing…</div>') + '</div>';
+        return '<div class="charcard" data-cid="' + esc(c.character_id) + '"><div class="cpic">' + pic + '</div><div class="cbody"><h3>' + esc(c.name) + '</h3>' +
+          '<p class="small muted">' + esc(c.description || '') + '</p>' +
+          '<label class="label" style="margin-top:10px">Voice</label><div class="row"><select class="select" data-voice>' + '<option value="">Automatic</option>' + voiceOptions(c.voice) + '</select>' +
+          '<button class="btn sm" data-listen title="Listen">' + I.play + '</button></div>' +
+          '<button class="btn sm ghost danger" data-delc style="margin-top:10px">' + I.trash + 'Delete</button></div></div>';
+      }).join('') + '</div>'
+        : '<div class="blank">No characters yet. Create your first one — like Ameer, Sara or a little panda — and they look the same in every scene.<div style="margin-top:14px"><button class="btn grad" id="nc2">' + I.cartoon + 'New character</button></div></div>';
+      var nc = $('#nc2'); if (nc) nc.onclick = newCharacterModal;
+      box.onchange = async function (e) {
+        var s = e.target.closest('[data-voice]'); if (!s || !s.value) return;
+        var id = s.closest('[data-cid]').getAttribute('data-cid');
+        try { await api('/v1/cartoon/characters/' + id, { method: 'PATCH', body: { voice: s.value } }); toast('Voice saved. Re-voice scenes to hear it.'); } catch (e2) { err(e2); }
+      };
+      box.onclick = async function (e) {
+        var card = e.target.closest('[data-cid]'); if (!card) return;
+        var id = card.getAttribute('data-cid');
+        if (e.target.closest('[data-listen]')) {
+          var v = card.querySelector('[data-voice]').value || ccat().narrator_default;
+          return listenVoice(v, e.target.closest('[data-listen]'));
+        }
+        if (e.target.closest('[data-delc]')) {
+          var m = modal('Delete this character?', '<p>Stories that use this character keep their scenes.</p>', '<button class="btn" data-close>Cancel</button><button class="btn danger" id="yes">Delete</button>');
+          m.el.querySelector('#yes').onclick = async function () {
+            try { await api('/v1/cartoon/characters/' + id, { method: 'DELETE' }); m.close(); CT.chars = CT.chars.filter(function (c) { return c.character_id !== id; }); drawCartoonHome(); toast('Deleted'); }
+            catch (e2) { err(e2); }
+          };
+        }
+      };
+      return;
+    }
+    box.onchange = null;
+    box.innerHTML = CT.projects.length ? '<div class="stories">' + CT.projects.map(function (p) {
+      return '<a class="story" href="#/cartoon/story?id=' + esc(p.project_id) + '"><div class="sicon">' + I.cartoon + '</div><div class="grow"><h3>' + esc(p.title) + '</h3>' +
+        '<p class="small muted">' + esc(p.scene_count) + ' scenes · ' + (p.aspect_ratio === '9:16' ? 'Vertical (Shorts)' : 'Wide (YouTube)') + ' · ' + esc(when(p.created_at)) + '</p>' +
+        '<p class="small" style="margin:6px 0 0">' + esc((p.idea || '').slice(0, 160)) + '</p></div><span class="go">Open →</span></a>';
+    }).join('') + '</div>'
+      : '<div class="blank"><b>No stories yet.</b><br>' + (CT.chars.length ? 'Click "New story" to write your first episode.' : 'First create your characters, then write a story with them.') +
+        '<div class="row" style="justify-content:center;margin-top:14px">' + (CT.chars.length ? '<a class="btn grad" href="#/cartoon/new">' + I.spark + 'New story</a>' : '<button class="btn grad" id="nc3">' + I.cartoon + 'Create a character</button>') + '</div></div>';
+    var n3 = $('#nc3'); if (n3) n3.onclick = newCharacterModal;
+    box.onclick = null;
+  }
+
+  function newCharacterModal() {
+    var styles = ccat().styles, pic = null, mode = 'ai', cost = costOf('image:standard', 10);
+    var m = modal('New character',
+      '<div class="field"><label for="cn">Name</label><input class="input" id="cn" maxlength="40" placeholder="e.g. Ameer"></div>' +
+      '<div class="field"><label for="cd">What do they look like?</label><textarea class="textarea" id="cd" maxlength="600" style="min-height:90px" placeholder="e.g. A 6-year-old boy with curly black hair, big brown eyes, red hoodie and blue jeans"></textarea></div>' +
+      '<div class="field"><label for="cp">Personality <span class="muted">(optional)</span></label><input class="input" id="cp" maxlength="200" placeholder="e.g. curious, kind, loves dinosaurs"></div>' +
+      '<div class="field"><span class="label">Style</span>' + segHtml('cstyle', styles.map(function (s) { return [s.key, esc(s.label)]; }), styles[0] ? styles[0].key : '') + '</div>' +
+      '<div class="field"><span class="label">Picture</span>' + segHtml('cmode', [['ai', 'Design with AI · ' + cost + ' credits'], ['own', 'Use my own picture · free']], 'ai') + '</div>' +
+      '<div id="ownbox" class="hidden"><div class="drop" id="cdrop">' + I.upload + '<div><b>Upload a picture</b> of the character</div><input type="file" accept="image/png,image/jpeg,image/webp" hidden></div><div class="thumbs" id="cthumb"></div>' +
+        '<label class="check" style="margin-top:10px"><input type="checkbox" id="cr"><span>I created this picture or have the right to use it.</span></label></div>',
+      '<button class="btn" data-close>Cancel</button><button class="btn grad" id="csave">Create character</button>');
+    var style = styles[0] ? styles[0].key : '3d_cartoon';
+    var segS = m.el.querySelector('[data-seg="cstyle"]'), segM = m.el.querySelector('[data-seg="cmode"]');
+    segS.onclick = function (e) { var b = e.target.closest('[data-v]'); if (!b) return; style = b.getAttribute('data-v'); $$('button', segS).forEach(function (x) { x.classList.toggle('on', x === b); }); };
+    segM.onclick = function (e) { var b = e.target.closest('[data-v]'); if (!b) return; mode = b.getAttribute('data-v'); $$('button', segM).forEach(function (x) { x.classList.toggle('on', x === b); }); m.el.querySelector('#ownbox').classList.toggle('hidden', mode !== 'own'); };
+    dropzone(m.el.querySelector('#cdrop'), async function (files) {
+      try { pic = await readImage(files[0]); m.el.querySelector('#cthumb').innerHTML = '<div class="thumb"><img src="' + pic.preview + '" alt=""></div>'; } catch (e) { err(e); }
+    });
+    m.el.querySelector('#csave').onclick = async function () {
+      var b = this, name = m.el.querySelector('#cn').value.trim(), desc = m.el.querySelector('#cd').value.trim(), pers = m.el.querySelector('#cp').value.trim();
+      if (!name) return toast('Please give your character a name.', true);
+      if (desc.length < 3) return toast('Please describe what they look like.', true);
+      var body = { name: name, description: desc, personality: pers || null, style: style };
+      if (mode === 'own') {
+        if (!pic) return toast('Please upload a picture, or choose "Design with AI".', true);
+        if (!m.el.querySelector('#cr').checked) return toast('Please confirm you may use this picture.', true);
+        body.image = { data: pic.data, mime: pic.mime }; body.rights_confirmed = true;
+      } else body.design_with_ai = true;
+      b.disabled = true; b.textContent = 'Creating…';
+      try {
+        var c = await api('/v1/cartoon/characters', { method: 'POST', idem: mode === 'ai' ? uid() : null, body: body });
+        m.close();
+        CT.chars = (CT.chars || []).concat([c]);
+        CT.tab = 'characters';
+        refreshWallet();
+        toast(mode === 'ai' ? name + ' is being designed — about 30 seconds.' : name + ' is ready.');
+        if (route().name === 'cartoon') { pageCartoon(route()); } else if (route().name === 'cartoon/new') { pageNewStory(); }
+      } catch (e) { b.disabled = false; b.textContent = 'Create character'; handleCreateError(e, cost); }
+    };
+  }
+
+  var NS = { idea: '', ids: [], language: 'en', style: null, aspect: '16:9', scenes: 6 };
+  async function pageNewStory() {
+    var cc = ccat();
+    if (!NS.style && cc.styles.length) NS.style = cc.styles[0].key;
+    var paid = planName() !== 'free';
+    $('#main').innerHTML = withSidebar('cartoon',
+      '<div class="crumbs"><a href="#/">Dashboard</a> / <a href="#/cartoon">Cartoon Studio</a> / New story</div><div class="page-head"><div><h1>New story</h1><p>Tell us the idea. We write a full storyboard with your characters — scenes, narration and dialogue.</p></div></div>' +
+      '<div class="work"><div class="panel pad form">' +
+        '<div class="field"><label for="idea">Story idea</label><textarea class="textarea" id="idea" maxlength="1000" placeholder="e.g. Ameer and Panda plant a little tree in the park and learn to take care of it">' + esc(NS.idea) + '</textarea></div>' +
+        '<div class="field"><span class="label">Characters <span class="muted">(choose 1 to 4)</span></span><div id="pick"><span class="small muted">Loading…</span></div></div>' +
+        '<div class="field"><span class="label">Number of scenes</span>' + segHtml('scn', cc.scene_counts.map(function (n) {
+          var locked = n >= cc.paid_only_from && !paid;
+          return [n, n + (locked ? ' ★' : '') + ' · ~' + (n * 10 >= 60 ? Math.round(n * 10 / 60) + ' min' : n * 10 + ' s')];
+        }), NS.scenes) +
+          '<div class="hint">' + (paid ? '' : '★ ' + cc.paid_only_from + ' scenes or more are part of the paid plans. ') + 'Stories with ' + cc.long_story + '+ scenes: voices cost ' + cc.voice_scene_credits + ' credits per scene.</div></div>' +
+        '<div class="field"><span class="label">Format</span>' + segHtml('fmt', [['16:9', ratioIcon('16:9') + ' · YouTube'], ['9:16', ratioIcon('9:16') + ' · Shorts & Reels']], NS.aspect) + '</div>' +
+        '<div class="field"><span class="label">Style</span>' + segHtml('cst', cc.styles.map(function (s) { return [s.key, esc(s.label)]; }), NS.style) + '</div>' +
+        '<div class="field"><label for="slang">Language</label><select class="select" id="slang">' + cc.languages.map(function (x) {
+          return '<option value="' + esc(x.key) + '"' + (x.key === NS.language ? ' selected' : '') + '>' + esc(x.label) + '</option>'; }).join('') + '</select></div>' +
+        '<div class="cost"><span>Writing the story is <b>free</b></span><span class="muted small">Drawing: ' + costOf('image:standard', 10) + ' credits per scene</span></div>' +
+        '<button class="btn grad lg block" id="write">' + I.spark + 'Write my story</button>' +
+      '</div><section class="panel stage"><div class="panel-h"><h3>How it works</h3></div><div class="pad" style="padding:22px">' +
+        '<ol class="howto"><li><b>Write the story</b><span>We write the scenes, narration and dialogue in your language.</span></li>' +
+        '<li><b>Draw the scenes</b><span>Draw all scenes at once — your characters look the same in every scene.</span></li>' +
+        '<li><b>Add voices</b><span>Every character speaks with their own voice, plus a narrator.</span></li>' +
+        '<li><b>Animate (optional)</b><span>Bring scenes to life as 5-second clips.</span></li>' +
+        '<li><b>Make the episode</b><span>Music, subtitles and voices joined into one video to download.</span></li></ol>' +
+        '<div class="empty"><div class="art"><img src="img/bus_wave.jpg" alt=""><img src="img/tree.jpg" alt=""><img src="img/bus_sing.jpg" alt=""></div></div></div></section></div>');
+    $('#idea').oninput = function (e) { NS.idea = e.target.value; };
+    bindSeg('scn', function (v) {
+      var n = Number(v);
+      if (n >= cc.paid_only_from && !paid) {
+        toast('Long stories are part of the paid plans. Choose fewer scenes, or upgrade.', true);
+        $$('[data-seg="scn"] button').forEach(function (x) { x.classList.toggle('on', Number(x.getAttribute('data-v')) === NS.scenes); });
+        return;
+      }
+      NS.scenes = n;
+    });
+    bindSeg('fmt', function (v) { NS.aspect = v; });
+    bindSeg('cst', function (v) { NS.style = v; });
+    $('#slang').onchange = function (e) { NS.language = e.target.value; };
+    if (!CT.chars) { try { CT.chars = (await api('/v1/cartoon/characters')).items || []; } catch (e) { CT.chars = []; err(e); } }
+    drawPick();
+    function drawPick() {
+      var box = $('#pick'); if (!box) return;
+      var ready = CT.chars.filter(function (c) { return c.status === 'completed'; });
+      NS.ids = NS.ids.filter(function (id) { return ready.some(function (c) { return c.character_id === id; }); });
+      box.innerHTML = (ready.length ? '<div class="pickgrid">' + ready.map(function (c) {
+        var on = NS.ids.indexOf(c.character_id) >= 0;
+        return '<button type="button" class="pickc' + (on ? ' on' : '') + '" data-p="' + esc(c.character_id) + '">' + (c.image_url ? '<img src="' + esc(c.image_url) + '" alt="">' : '') + '<span>' + esc(c.name) + '</span></button>';
+      }).join('') + '</div>' : '<div class="notice info">Create a character first — it only takes a moment.</div>') +
+        '<button class="btn sm" id="addc" style="margin-top:10px">' + I.cartoon + 'New character</button>' +
+        (CT.chars.some(function (c) { return c.status !== 'completed' && c.status !== 'failed'; }) ? '<div class="hint">Some characters are still being designed — they appear here when ready.</div>' : '');
+      box.onclick = function (e) {
+        if (e.target.closest('#addc')) return newCharacterModal();
+        var b = e.target.closest('[data-p]'); if (!b) return;
+        var id = b.getAttribute('data-p'), i = NS.ids.indexOf(id);
+        if (i >= 0) NS.ids.splice(i, 1); else if (NS.ids.length < 4) NS.ids.push(id); else return toast('Up to 4 characters per story.', true);
+        b.classList.toggle('on', NS.ids.indexOf(id) >= 0);
+      };
+      if (CT.chars.some(function (c) { return c.status !== 'completed' && c.status !== 'failed'; })) {
+        clearCartoonTimer();
+        CT.timer = setTimeout(async function () {
+          try { CT.chars = (await api('/v1/cartoon/characters')).items || []; } catch (e) { /* try again later */ }
+          if (route().name === 'cartoon/new') drawPick();
+        }, 5000);
+      }
+    }
+    $('#write').onclick = async function () {
+      var b = this;
+      if (NS.idea.trim().length < 3) return toast('Please write your story idea.', true);
+      if (!NS.ids.length) return toast('Please choose at least one character.', true);
+      b.disabled = true; b.innerHTML = '<span class="spinner" style="width:18px;height:18px;border-width:2px;margin:0"></span> Writing your story… (up to a minute)';
+      try {
+        var p = await api('/v1/cartoon/projects', { method: 'POST', timeout: 240000, body: { idea: NS.idea.trim(), character_ids: NS.ids, language: NS.language, style: NS.style, aspect_ratio: NS.aspect, scenes: NS.scenes } });
+        CT.project = p; CT.projects = null; NS.idea = '';
+        go('#/cartoon/story?id=' + p.project_id);
+      } catch (e) { b.disabled = false; b.innerHTML = I.spark + 'Write my story'; err(e); }
+    };
+  }
+
+  function busy(st) { return st === 'submitted' || st === 'queued' || st === 'processing'; }
+  async function pageStory(id) {
+    if (!CT.project || CT.project.project_id !== id) {
+      $('#main').innerHTML = withSidebar('cartoon', '<div class="blank"><div class="spinner"></div>Opening your story…</div>');
+      try { CT.project = await api('/v1/cartoon/projects/' + id); } catch (e) { err(e); $('#main').innerHTML = withSidebar('cartoon', '<div class="blank">' + esc(e.message) + ' <a href="#/cartoon">Back to Cartoon Studio</a></div>'); return; }
+    }
+    drawStory();
+  }
+  function scheduleStory() {
+    clearCartoonTimer();
+    var p = CT.project; if (!p) return;
+    var scenes = p.scenes || [];
+    var working = (p.bulk && p.bulk.status === 'running') || (p.episode && p.episode.status === 'building') ||
+      scenes.some(function (s) { return busy(s.image_status) || busy(s.video_status); });
+    if (!working) return;
+    CT.timer = setTimeout(async function () {
+      if (route().name !== 'cartoon/story' || !CT.project || CT.project.project_id !== p.project_id) return;
+      try {
+        CT.project = await api('/v1/cartoon/projects/' + p.project_id);
+        drawStory(true);
+        refreshWallet();
+      } catch (e) { scheduleStory(); }
+    }, 5000);
+  }
+  function drawStory(keepScroll) {
+    var p = CT.project, cc = ccat();
+    var scenes = p.scenes || [], drawCost = costOf('image:standard', 10), animCost = costOf('video:5s', 70), vcost = p.voice_cost || 0;
+    var lang = cc.languages.filter(function (x) { return x.key === p.language; })[0], dir = lang && lang.rtl ? ' dir="rtl"' : '';
+    var bulkRun = p.bulk && p.bulk.status === 'running', epBuild = p.episode && p.episode.status === 'building';
+    var undrawn = scenes.filter(function (s) { return !s.image_status || s.image_status === 'failed'; }).length;
+    var unanim = scenes.filter(function (s) { return s.image_status === 'completed' && (!s.video_status || s.video_status === 'failed'); }).length;
+    var unvoiced = scenes.filter(function (s) { return !(s.voice_lines && s.voice_lines.length); }).length;
+    var ready = scenes.filter(function (s) { return s.image_status === 'completed'; }).length;
+    var anyBusy = bulkRun || epBuild || scenes.some(function (s) { return busy(s.image_status) || busy(s.video_status); });
+    var y = window.scrollY;
+    var bulkHtml = '';
+    if (p.bulk && p.bulk.status) {
+      var verb = { draw: 'Drawing', animate: 'Animating', voice: 'Voicing' }[p.bulk.action] || 'Working on';
+      bulkHtml = bulkRun ? '<div class="notice info"><b>' + verb + ' scenes: ' + (p.bulk.done || 0) + ' of ' + (p.bulk.total || 0) + '</b><div class="progress" style="margin:10px 0 6px;width:100%"><i></i></div>This runs on our server — you can leave this page and come back.</div>'
+        : (p.bulk.error ? '<div class="notice warn">' + esc(p.bulk.error) + '</div>' : '');
+    }
+    var ep = p.episode;
+    var epHtml = '<div class="panel pad episode"><div class="row" style="align-items:flex-start"><div class="grow"><h2>Make the episode</h2><p class="muted" style="margin:6px 0 0">Joins ' + ready + ' of ' + scenes.length + ' scenes into one video with voices, music and subtitles. Free.</p>' +
+      (unvoiced && ready ? '<p class="small" style="color:var(--warn);margin:6px 0 0">' + unvoiced + ' scene(s) have no voices yet — click "Voice all scenes" first if you want them.</p>' : '') + '</div></div>';
+    if (ep && ep.status === 'building') epHtml += '<div class="working" style="padding:18px 0"><div class="spinner"></div><b>Building your episode… ' + esc(ep.progress || '') + '</b><p class="small">This takes a few minutes. You can leave this page — it keeps going.</p></div>';
+    else {
+      if (ep && ep.status === 'completed' && ep.url) epHtml += '<div class="epvideo"><video src="' + esc(ep.url) + '" controls playsinline style="aspect-ratio:' + (p.aspect_ratio === '9:16' ? '9/16;max-height:640px' : '16/9') + '"></video><div class="row wrap" style="margin-top:10px"><button class="btn primary" id="epdl">' + I.download + 'Download episode</button>' + (ep.duration ? '<span class="muted small">' + Math.round(ep.duration) + ' seconds</span>' : '') + '</div></div>';
+      if (ep && ep.status === 'failed') epHtml += '<div class="notice bad">' + esc(ep.error || 'The episode could not be built.') + ' Please try again.</div>';
+      epHtml += '<div class="row wrap" style="margin-top:14px;align-items:flex-end"><div><span class="label">Background music</span><select class="select" id="music" style="width:220px">' +
+        cc.music_moods.map(function (mm) { return '<option value="' + esc(mm.key) + '"' + ((ep && ep.music || 'playful') === mm.key ? ' selected' : '') + '>' + esc(mm.label) + '</option>'; }).join('') + '</select></div>' +
+        '<label class="switch" style="margin-bottom:10px"><input type="checkbox" id="subs"' + (!ep || ep.subtitles !== false ? ' checked' : '') + '>Subtitles</label>' +
+        '<button class="btn grad" id="mkep"' + (ready && !anyBusy ? '' : ' disabled') + '>' + I.video + (ep && ep.status === 'completed' ? 'Make it again' : 'Make episode') + '</button></div>';
+    }
+    epHtml += '</div>';
+
+    $('#main').innerHTML = withSidebar('cartoon',
+      '<div class="crumbs"><a href="#/">Dashboard</a> / <a href="#/cartoon">Cartoon Studio</a> / Storyboard</div>' +
+      '<div class="page-head"' + dir + '><div class="grow"><h1>' + esc(p.title) + '</h1>' + (p.moral ? '<p>♥ ' + esc(p.moral) + '</p>' : '') + '</div>' +
+        '<div class="row"><button class="btn sm ghost" id="srep">' + I.flag + 'Report</button><button class="btn sm danger" id="sdel">' + I.trash + 'Delete story</button></div></div>' +
+      '<div class="chars-row">' + (p.characters || []).map(function (c) { return '<span class="cchip">' + (c.image_url ? '<img src="' + esc(c.image_url) + '" alt="">' : '') + esc(c.name) + '</span>'; }).join('') +
+        '<span class="cchip nar">🎙 Narrator: <select id="narr">' + voiceOptions(p.narrator_voice) + '</select><button class="btn sm ghost" id="narl" title="Listen">' + I.play + '</button></span></div>' +
+      '<div class="row wrap" style="margin:14px 0">' +
+        (undrawn && !bulkRun ? '<button class="btn grad" data-bulk="draw"' + (anyBusy ? ' disabled' : '') + '>' + I.image + 'Draw all ' + undrawn + ' scenes · ' + fmt(undrawn * drawCost) + ' credits</button>' : '') +
+        (unvoiced && !bulkRun ? '<button class="btn" data-bulk="voice"' + (anyBusy ? ' disabled' : '') + '>🎤 Voice all ' + unvoiced + ' scenes · ' + (vcost ? fmt(unvoiced * vcost) + ' credits' : 'free') + '</button>' : '') +
+        (unanim > 1 && !undrawn && !bulkRun ? '<button class="btn" data-bulk="animate"' + (anyBusy ? ' disabled' : '') + '>' + I.video + 'Animate all ' + unanim + ' scenes · ' + fmt(unanim * animCost) + ' credits</button>' : '') +
+        '<span class="sp"></span><span class="small muted">You have <b data-credits>' + fmt(credits()) + '</b> credits</span></div>' +
+      bulkHtml + epHtml +
+      '<h2 style="margin:28px 0 14px">Scenes</h2><div class="scenes' + (p.aspect_ratio === '9:16' ? ' tall' : '') + '">' + scenes.map(function (s) {
+        var media;
+        if (s.video_status === 'completed' && s.video_url) media = '<video src="' + esc(s.video_url) + '" controls loop playsinline poster="' + esc(s.image_url || '') + '"></video>';
+        else if (busy(s.image_status)) media = '<div class="state"><div><div class="spinner"></div>Drawing…</div></div>';
+        else if (s.image_status === 'completed' && s.image_url) media = '<img src="' + esc(s.image_url) + '" alt="">' + (busy(s.video_status) ? '<div class="state over"><div><div class="spinner"></div>Animating…</div></div>' : '');
+        else media = '<div class="state">' + (s.image_status === 'failed' ? esc(s.image_error || 'This scene did not work — credits refunded.') : 'Not drawn yet') + '</div>';
+        var lines = s.voice_lines || [];
+        var st = !!CT.starting[s.number] || bulkRun, vo = !!CT.voicing[s.number] || bulkRun;
+        return '<article class="scene" data-n="' + s.number + '"><div class="smedia">' + media + '</div><div class="sbody"' + dir + '>' +
+          '<h3>Scene ' + s.number + ' · ' + esc(s.setting || '') + '</h3>' +
+          (s.narration ? '<p class="narr">' + esc(s.narration) + '</p>' : '') +
+          (s.dialogue || []).map(function (d) { return '<p class="line"><b>' + esc(d.character) + ':</b> ' + esc(d.line) + '</p>'; }).join('') +
+          (lines.length ? '<div class="voices"><div class="row"><b class="grow">🎙 Voices</b><button class="btn sm" data-playall>' + I.play + 'Play scene</button><button class="btn sm ghost" data-stop>Stop</button></div>' +
+            lines.map(function (l, i) { return '<button class="vline" data-line="' + i + '"' + (l.url ? '' : ' disabled') + '>' + I.play + '<span><b>' + esc(l.who) + '</b> · ' + esc(voiceLabel(l.voice)) + '<br><span class="small">' + esc(l.text) + '</span></span></button>'; }).join('') + '</div>' : '') +
+          '</div><div class="sactions">' +
+            '<button class="btn sm" data-a="draw"' + (st || busy(s.image_status) ? ' disabled' : '') + '>' + I.image + (s.image_status === 'completed' ? 'Redraw' : 'Draw') + ' · ' + drawCost + '</button>' +
+            '<button class="btn sm" data-a="animate"' + (s.image_status !== 'completed' || st || busy(s.video_status) ? ' disabled' : '') + '>' + I.video + (s.video_status === 'completed' ? 'Re-animate' : 'Animate') + ' · ' + animCost + '</button>' +
+            '<button class="btn sm" data-a="voice"' + (vo ? ' disabled' : '') + '>🎤 ' + (vo && CT.voicing[s.number] ? 'Recording…' : lines.length ? 'Re-voice' : 'Voice') + (vcost ? ' · ' + vcost : '') + '</button>' +
+            (s.image_status === 'completed' && s.image_url ? '<button class="btn sm ghost" data-a="dl">' + I.download + '</button>' : '') +
+          '</div></article>';
+      }).join('') + '</div>');
+    if (keepScroll) window.scrollTo(0, y);
+    bindStory();
+    scheduleStory();
+  }
+  function bindStory() {
+    var p = CT.project;
+    $('#sdel').onclick = function () {
+      var m = modal('Delete this story?', '<p>The storyboard, voices and episode are removed. Drawn scenes stay in My Creations.</p>', '<button class="btn" data-close>Cancel</button><button class="btn danger" id="yes">Delete</button>');
+      m.el.querySelector('#yes').onclick = async function () {
+        try { await api('/v1/cartoon/projects/' + p.project_id, { method: 'DELETE' }); m.close(); CT.project = null; CT.projects = null; CT.tab = 'stories'; go('#/cartoon'); toast('Story deleted'); } catch (e) { err(e); }
+      };
+    };
+    $('#srep').onclick = function () {
+      var m = modal('Report this story', '<div class="field"><label>What is wrong?</label><textarea class="textarea" id="rm" maxlength="2000"></textarea></div>', '<button class="btn" data-close>Cancel</button><button class="btn primary" id="send">Send report</button>');
+      m.el.querySelector('#send').onclick = async function () {
+        var msg = m.el.querySelector('#rm').value.trim(); if (msg.length < 3) return toast('Please write a few words.', true);
+        try { await api('/v1/reports', { method: 'POST', body: { category: 'report_content', message: msg, project_id: p.project_id } }); m.close(); toast('Thank you — we received your report.'); } catch (e) { err(e); }
+      };
+    };
+    $('#narr').onchange = async function (e) {
+      try { await api('/v1/cartoon/projects/' + p.project_id + '/narrator', { method: 'PATCH', body: { voice: e.target.value } }); p.narrator_voice = e.target.value; toast('Narrator saved. Re-voice scenes to hear it.'); } catch (e2) { err(e2); }
+    };
+    $('#narl').onclick = function () { listenVoice($('#narr').value, this); };
+    $$('[data-bulk]').forEach(function (b) {
+      b.onclick = async function () {
+        var action = b.getAttribute('data-bulk');
+        var scenes = p.scenes || [];
+        var n = action === 'draw' ? scenes.filter(function (s) { return !s.image_status || s.image_status === 'failed'; }).length
+          : action === 'animate' ? scenes.filter(function (s) { return s.image_status === 'completed' && (!s.video_status || s.video_status === 'failed'); }).length
+          : scenes.filter(function (s) { return !(s.voice_lines && s.voice_lines.length); }).length;
+        var need = action === 'draw' ? n * costOf('image:standard', 10) : action === 'animate' ? n * costOf('video:5s', 70) : n * (p.voice_cost || 0);
+        if (need > credits()) return outOfCredits(need);
+        async function start() {
+          b.disabled = true;
+          try { CT.project = await api('/v1/cartoon/projects/' + p.project_id + '/bulk', { method: 'POST', body: { action: action, with_audio: false } }); refreshWallet(); drawStory(true); }
+          catch (e) { b.disabled = false; handleCreateError(e, need); }
+        }
+        if (action === 'animate') {
+          var m = modal('Animate ' + n + ' scenes?', '<p>This uses <b>' + fmt(need) + ' credits</b> (' + costOf('video:5s', 70) + ' per scene). Scenes that fail are refunded. It takes a few minutes.</p>', '<button class="btn" data-close>Cancel</button><button class="btn grad" id="yes">Animate</button>');
+          m.el.querySelector('#yes').onclick = function () { m.close(); start(); };
+        } else start();
+      };
+    });
+    var mk = $('#mkep');
+    if (mk) mk.onclick = async function () {
+      mk.disabled = true;
+      try { CT.project = await api('/v1/cartoon/projects/' + p.project_id + '/episode', { method: 'POST', body: { music: $('#music').value, subtitles: $('#subs').checked } }); drawStory(true); toast('Building your episode — a few minutes.'); }
+      catch (e) { mk.disabled = false; err(e); }
+    };
+    var dl = $('#epdl'); if (dl) dl.onclick = function () { download(p.episode.url, 'episode-' + p.project_id); };
+    $$('.scene').forEach(function (card) {
+      var n = Number(card.getAttribute('data-n'));
+      var s = (p.scenes || []).filter(function (x) { return x.number === n; })[0];
+      card.onclick = async function (e) {
+        var lb = e.target.closest('[data-line]');
+        if (lb) { stopAudio(); var l = s.voice_lines[Number(lb.getAttribute('data-line'))]; if (l && l.url) playUrl(l.url, lb); return; }
+        if (e.target.closest('[data-stop]')) return stopAudio();
+        if (e.target.closest('[data-playall]')) {
+          stopAudio(); CT.queue = true;
+          var btns = $$('[data-line]', card);
+          for (var i = 0; i < s.voice_lines.length; i++) {
+            if (!CT.queue) break;
+            if (s.voice_lines[i].url) await playUrl(s.voice_lines[i].url, btns[i]);
+            await new Promise(function (r) { setTimeout(r, 250); });
+          }
+          CT.queue = false; return;
+        }
+        var ab = e.target.closest('[data-a]'); if (!ab) return;
+        var a = ab.getAttribute('data-a');
+        if (a === 'dl') return download(s.image_url, 'scene-' + n);
+        if (a === 'voice') {
+          if (p.voice_cost && credits() < p.voice_cost) return outOfCredits(p.voice_cost);
+          CT.voicing[n] = true; drawStory(true);
+          try { await api('/v1/cartoon/projects/' + p.project_id + '/scenes/' + n + '/voice', { method: 'POST', timeout: 150000 }); CT.project = await api('/v1/cartoon/projects/' + p.project_id); refreshWallet(); }
+          catch (e2) { handleCreateError(e2, p.voice_cost || 0); }
+          delete CT.voicing[n]; drawStory(true); return;
+        }
+        var need = a === 'draw' ? costOf('image:standard', 10) : costOf('video:5s', 70);
+        if (need > credits()) return outOfCredits(need);
+        CT.starting[n] = true; drawStory(true);
+        try {
+          await api('/v1/cartoon/projects/' + p.project_id + '/scenes/' + n + '/' + (a === 'draw' ? 'image' : 'video'), { method: 'POST', idem: uid(), body: a === 'draw' ? undefined : { with_audio: false } });
+          CT.project = await api('/v1/cartoon/projects/' + p.project_id); refreshWallet();
+        } catch (e3) { handleCreateError(e3, need); }
+        delete CT.starting[n]; drawStory(true);
+      };
+    });
   }
 
   // ---------------------------------------------------------------- my creations
