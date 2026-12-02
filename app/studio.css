@@ -283,6 +283,10 @@ button,input,textarea,select{font:inherit;color:inherit}
 .auth-box>p{color:var(--muted);margin:0 0 26px}
 .auth-alt{margin-top:22px;text-align:center;color:var(--muted);font-size:14px}
 
+.gbtn{gap:12px;font-weight:700}
+.or{display:flex;align-items:center;gap:12px;margin:20px 0;color:var(--faint);font-size:13px}
+.or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
+
 /* ---------- footer, toast ---------- */
 .foot{border-top:1px solid var(--line);padding:22px 24px;color:var(--faint);font-size:13px}
 .foot .in{max-width:1480px;margin:0 auto;display:flex;gap:18px;flex-wrap:wrap}
