@@ -4,5 +4,6 @@ window.PP_CONFIG = {
   "supabaseKey": "sb_publishable_V7WdwgpObkld24sVLNBaMw_9c00B93V",
   "api": "https://promptpearl-api.onrender.com",
   "site": "https://promptpearl.app",
+  "rcWebKey": "rcb_sb_vAVqkCAhZkatwovjDsbfgvHAU",
   "play": "https://play.google.com/store/apps/details?id=com.primeedge.promptpearl"
 };

@@ -1422,40 +1422,126 @@
   }
 
   // ---------------------------------------------------------------- plans & credits
+  // ---------------------------------------------------------------- web payments (RevenueCat Web Billing, paid through Stripe)
+  // The website only opens the checkout. Credits are added by our server when RevenueCat confirms the payment
+  // (the same webhook as Google Play), so the page can never give itself credits.
+  var RC = { inst: null, pkgs: null, info: null, loading: null };
+  function rcReady() { return !!(C.rcWebKey && window.Purchases && window.Purchases.Purchases); }
+  async function rcLoad() {
+    if (!rcReady()) return null;
+    if (RC.loading) return RC.loading;
+    RC.loading = (async function () {
+      var P = window.Purchases.Purchases;
+      if (!RC.inst) {
+        RC.inst = P.isConfigured && P.isConfigured() ? P.getSharedInstance() : P.configure({ apiKey: C.rcWebKey, appUserId: S.me.profile.user_id });
+      }
+      var o = await RC.inst.getOfferings();
+      RC.pkgs = {};
+      var cur = o.current || (o.all && o.all['default']);
+      (cur ? cur.availablePackages : []).forEach(function (pk) { RC.pkgs[pk.webBillingProduct.identifier] = pk; RC.pkgs[pk.identifier] = pk; });
+      try { RC.info = await RC.inst.getCustomerInfo(); } catch (e) { RC.info = null; }
+      return RC.pkgs;
+    })();
+    try { return await RC.loading; } catch (e) { RC.loading = null; throw e; }
+  }
+  function rcPrice(productId) {
+    var pk = RC.pkgs && RC.pkgs[productId];
+    if (!pk) return null;
+    var p = pk.webBillingProduct, opt = p.defaultSubscriptionOption, intro = opt && opt.introPrice;
+    return { price: p.price.formattedPrice, intro: intro && intro.price ? intro.price.formattedPrice : null };
+  }
+  async function rcBuy(productId, btn) {
+    var pk = RC.pkgs && RC.pkgs[productId];
+    if (!pk) return toast('This product is not available right now. Please try again later.', true);
+    var before = credits();
+    btn.disabled = true;
+    try {
+      await RC.inst.purchase({ rcPackage: pk, customerEmail: S.me.profile.email || undefined });
+    } catch (e) {
+      btn.disabled = false;
+      var EC = window.Purchases.ErrorCode || {};
+      if (e && e.errorCode === EC.UserCancelledError) return;
+      return err({ message: (e && e.message) || 'The payment did not go through.' });
+    }
+    // Paid: wait for our server to add the credits (usually a few seconds).
+    var m = modal('Thank you!', '<div class="center"><div class="spinner"></div><p>Payment received. Adding your credits…</p></div>');
+    for (var i = 0; i < 30; i++) {
+      await new Promise(function (r) { setTimeout(r, 2000); });
+      await refreshWallet();
+      if (credits() > before) break;
+    }
+    m.close();
+    btn.disabled = false;
+    RC.loading = null;
+    if (credits() > before) toast('Done! You now have ' + fmt(credits()) + ' credits.');
+    else toast('Payment received. Your credits will appear in a minute — refresh the page if needed.');
+    if (route().name === 'credits') pageCredits();
+  }
+
   function pageCredits() {
     var plans = S.cat.plans || [], packs = S.cat.credit_packs || [], cur = planName(), w = S.me.wallet, sub = S.me.subscription || {};
     var costRows = [['image:standard', 'Picture'], ['image:hd', 'HD picture'], ['image:edit', 'Photo edit'], ['image:remove_bg', 'Remove background'],
       ['video:5s', '5-second video'], ['video:5s_audio', '5-second video with sound'], ['video:10s', '10-second video'], ['video:10s_audio', '10-second video with sound']]
       .filter(function (r) { return S.costs[r[0]] != null; });
+    var webPay = rcReady();
+    var test = webPay && /^rcb_sb_/.test(C.rcWebKey);
+    var manage = RC.info && RC.info.managementURL;
+    function planProduct(p) { return p.store_product_id || ('pp_' + p.plan_id + '_monthly'); }
+    function priceHtml(productId, fallback, monthly) {
+      var rp = rcPrice(productId);
+      var main = rp ? rp.price : fallback;
+      return '<div class="p">' + esc(main) + (monthly ? '<span>/month</span>' : '') + '</div>' +
+        (rp && rp.intro && planName() === 'free' ? '<div class="introtag">' + esc(rp.intro) + ' first month · 30% off</div>' : '');
+    }
     $('#main').innerHTML = '<div class="page">' +
       '<div class="page-head"><div><h1>Plans & Credits</h1><p>One credit balance for everything, on the web and on your phone.</p></div></div>' +
       '<section class="hello" style="grid-template-columns:360px 1fr"><div class="wallet"><div class="wplan">' + esc(cap(cur)) + ' plan</div><div class="num" data-credits>' + fmt(credits()) + '</div><div>credits</div>' +
         '<div class="split">' + fmt(w.plan_credits) + ' plan credits · ' + fmt(w.bonus_credits) + ' bonus credits</div>' +
-        (sub.renewal_date ? '<div class="split" style="margin-top:6px">' + (sub.status === 'canceled' ? 'Ends ' : 'Renews ') + esc(new Date(sub.renewal_date).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })) + '</div>' : '') + '</div>' +
+        (sub.renewal_date ? '<div class="split" style="margin-top:6px">' + (sub.status === 'canceled' ? 'Ends ' : 'Renews ') + esc(new Date(sub.renewal_date).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })) + '</div>' : '') +
+        (manage ? '<a class="btn" href="' + esc(manage) + '" target="_blank" rel="noopener">Manage or cancel</a>' : '') + '</div>' +
         '<div class="panel pad"><h3 style="margin-bottom:10px">What things cost</h3><table class="costs">' + costRows.map(function (r) { return '<tr><td>' + r[1] + '</td><td>' + fmt(S.costs[r[0]]) + ' credits</td></tr>'; }).join('') +
         '</table><p class="small muted" style="margin:12px 0 0">Plan credits renew every month. Bonus credits (welcome gift, packs, refunds) never expire. Social packs and short-story voices are free with daily limits. Failed creations are always refunded.</p></div></section>' +
-      '<div class="notice info" style="margin-bottom:22px"><b>How to buy:</b> card payments on the website are coming soon. For now, choose a plan or credit pack in the PromptPearl app on Android (Google Play). New subscribers get <b>30% off the first month</b>. Your credits show up here right away.</div>' +
-      '<div class="section-h"><h2>Monthly plans</h2></div><section class="plans">' + plans.map(function (p) {
+      (test ? '<div class="notice warn" style="margin-bottom:22px"><b>Test mode:</b> no real money is charged. Pay with the test card <b>4242 4242 4242 4242</b>, any future date (e.g. 12/34), any 3 digits.</div>' : '') +
+      (webPay ? '' : '<div class="notice info" style="margin-bottom:22px">Card payments are not available right now. You can buy plans and credit packs in the PromptPearl app on Android — your credits show up here right away.</div>') +
+      '<div class="section-h"><h2>Monthly plans</h2>' + (webPay ? '<span class="muted small">Secure card payment · cancel anytime</span>' : '') + '</div><section class="plans">' + plans.map(function (p) {
         var feats = Array.isArray(p.features) ? p.features : [];
-        var isCur = p.plan_id === cur;
+        var isCur = p.plan_id === cur, pid = planProduct(p);
         return '<div class="plan' + (isCur ? ' cur' : '') + '">' + (isCur ? '<span class="now">Your plan</span>' : '') + '<h3>' + esc(p.display_name) + '</h3>' +
-          '<div class="p">$' + esc(Number(p.monthly_price_usd || 0).toFixed(2).replace('.00', '')) + (Number(p.monthly_price_usd) ? '<span>/month</span>' : '') + '</div>' +
+          (p.plan_id === 'free' ? '<div class="p">$0</div>' : priceHtml(pid, '$' + Number(p.monthly_price_usd || 0).toFixed(2), true)) +
           '<div class="c">' + fmt(p.credits) + ' credits' + (p.plan_id === 'free' ? ' to start' : ' every month') + '</div>' +
           '<ul>' + feats.filter(function (f) { return !/Google Play|welcome credits/i.test(f); }).map(function (f) { return '<li>' + esc(f) + '</li>'; }).join('') + '</ul>' +
-          (isCur ? '<button class="btn block" disabled>Current plan</button>' : p.plan_id === 'free' ? '' : '<button class="btn block" data-buy>Get ' + esc(p.display_name) + '</button>') + '</div>';
+          (isCur ? '<button class="btn block" disabled>Current plan</button>' : p.plan_id === 'free' ? '' : '<button class="btn block grad" data-buy="' + esc(pid) + '" data-kind="plan">Get ' + esc(p.display_name) + '</button>') + '</div>';
       }).join('') + '</section>' +
       (packs.length ? '<div class="section-h"><h2>Credit packs</h2><span class="muted small">One-time. Never expire.</span></div><section class="packs">' + packs.map(function (k) {
-        return '<div class="plan"><h3>' + esc(k.display_name) + (k.badge ? ' <span class="tag wait">' + esc(k.badge) + '</span>' : '') + '</h3><div class="p">$' + esc(Number(k.price_usd).toFixed(2)) + '</div><div class="c">' + fmt(k.credits) + ' credits</div><ul></ul><button class="btn block" data-buy>Buy pack</button></div>';
+        return '<div class="plan"><h3>' + esc(k.display_name) + (k.badge ? ' <span class="tag wait">' + esc(k.badge) + '</span>' : '') + '</h3>' + priceHtml(k.pack_id, '$' + Number(k.price_usd).toFixed(2), false) +
+          '<div class="c">' + fmt(k.credits) + ' credits</div><ul></ul><button class="btn block" data-buy="' + esc(k.pack_id) + '" data-kind="pack">Buy pack</button></div>';
       }).join('') + '</section>' : '') +
-      '<p class="small muted" style="margin-top:22px">Plans renew monthly until you cancel. Manage or cancel in Google Play → Payments & subscriptions. <a href="' + C.site + '/subscriptions.html" target="_blank" rel="noopener">Subscriptions & Refunds</a></p>' +
+      '<p class="small muted" style="margin-top:22px">Plans renew monthly until you cancel. Plans bought on the website are managed here ("Manage or cancel"); plans bought in the Android app are managed in Google Play → Payments & subscriptions. <a href="' + C.site + '/subscriptions.html" target="_blank" rel="noopener">Subscriptions & Refunds</a></p>' +
       '</div>';
     $$('[data-buy]').forEach(function (b) {
-      b.onclick = function () {
-        modal('Buying on the website is coming soon',
-          '<p>Card payments on the website are almost ready. For now, buy plans and credit packs in the <b>PromptPearl app on Android</b> with the same account — your credits appear here instantly.</p>',
-          '<button class="btn" data-close>OK</button><a class="btn grad" href="' + C.site + '/get.html" target="_blank" rel="noopener">Get the app</a>');
+      b.onclick = async function () {
+        if (!webPay) {
+          return modal('Buy in the app for now', '<p>Card payments on the website are not available right now. Buy plans and credit packs in the <b>PromptPearl app on Android</b> with the same account — your credits appear here instantly.</p>',
+            '<button class="btn" data-close>OK</button><a class="btn grad" href="' + C.site + '/get.html" target="_blank" rel="noopener">Get the app</a>');
+        }
+        var pid = b.getAttribute('data-buy');
+        if (b.getAttribute('data-kind') === 'plan' && cur !== 'free') {
+          var m = modal('You already have a plan', '<p>You are on the <b>' + esc(cap(cur)) + '</b> plan. Buying another plan starts a second monthly payment. To change plans, cancel the current one first' +
+            (manage ? ' with "Manage or cancel"' : ' in Google Play') + ', or buy a one-time credit pack instead.</p>',
+            '<button class="btn" data-close>Cancel</button><button class="btn grad" id="anyway">Buy anyway</button>');
+          m.el.querySelector('#anyway').onclick = function () { m.close(); go2(); };
+          return;
+        }
+        go2();
+        async function go2() {
+          try { if (!RC.pkgs) { b.disabled = true; await rcLoad(); } } catch (e) { b.disabled = false; return err({ message: 'Checkout could not load. Please try again.' }); }
+          rcBuy(pid, b);
+        }
       };
     });
+    if (webPay && !RC.pkgs && !RC.loading) {
+      rcLoad().then(function () { if (route().name === 'credits') pageCredits(); }).catch(function () { /* prices from our catalog stay */ });
+    }
   }
 
   // ---------------------------------------------------------------- profile
