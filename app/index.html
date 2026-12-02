@@ -10,8 +10,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="studio.css?v=2">
+<link rel="stylesheet" href="studio.css?v=3">
 <script>
+  // Dark or light: the visitor's own choice, remembered in this browser.
+  try { if (localStorage.getItem('pp-theme') === 'dark') document.documentElement.setAttribute('data-theme', 'dark'); } catch (e) {}
   // The old phone-style web app used a service worker; remove it so this new studio always loads.
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.getRegistrations().then(function (rs) { rs.forEach(function (r) { r.unregister(); }); }).catch(function () {});
@@ -23,6 +25,6 @@
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="config.js?v=1"></script>
-<script src="studio.js?v=2"></script>
+<script src="studio.js?v=3"></script>
 </body>
 </html>
