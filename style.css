@@ -49,3 +49,4 @@ nav .brand img{border-radius:7px}
 .price.best{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 .about{padding-bottom:12px}
 @media (max-width:600px){.home h2{font-size:23px}.lead{font-size:17px}}
+nav .open-app{background:linear-gradient(100deg,#7c3aed,#c026d3 55%,#0e9f9a);color:#fff;font-weight:700;padding:7px 16px;border-radius:999px}

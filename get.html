@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Get PromptPearl AI</title>
+<meta name="description" content="Get the PromptPearl AI app on your phone, or create right away on the web.">
+<meta name="theme-color" content="#0b0726">
+<link rel="icon" href="img/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@1&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="home.css">
+<style>
+  .get{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:40px 16px}
+  .get img.logo{border-radius:28px;box-shadow:0 20px 50px -14px rgba(139,92,246,.7);margin-bottom:28px}
+  .get h1{font-size:clamp(34px,9vw,52px);font-weight:800}
+  .get p{color:var(--muted);font-size:17px;max-width:420px;margin:16px auto 30px}
+  .get .cta{flex-direction:column;align-items:stretch;width:100%;max-width:320px}
+  .get .back{margin-top:28px;color:var(--faint);font-size:14px}
+</style>
+</head>
+<body>
+<div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+<main class="get">
+  <img class="logo" src="img/logo.png" alt="PromptPearl AI" width="110" height="110">
+  <h1>Get <em class="iris">PromptPearl&nbsp;AI</em></h1>
+  <p id="msg">Pictures, videos and cartoon episodes with AI. Start with 100 free credits.</p>
+  <div class="cta">
+    <span class="btn btn-play soon " title="PromptPearl AI is in review at Google Play"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17 1H7a3 3 0 0 0-3 3v16a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3V4a3 3 0 0 0-3-3Zm-5 20.2a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4ZM18 17H6V4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5Z"/></svg><span><small>Coming soon to</small>Google Play</span></span>
+    <a class="btn btn-grad btn-lg" href="/app/">Create on the web <span aria-hidden="true">→</span></a>
+  </div>
+  <a class="back" href="index.html">promptpearl.app</a>
+</main>
+<script>
+(function () {
+  var live = false, ua = navigator.userAgent || '';
+  var android = /Android/i.test(ua), ios = /iPhone|iPad|iPod/i.test(ua);
+  var msg = document.getElementById('msg');
+  if (android && live) { location.replace('https://play.google.com/store/apps/details?id=com.primeedge.promptpearl'); return; }
+  if (android) msg.textContent = 'The Android app is in review at Google Play and arrives very soon. You can start creating on the web right now, with the same account.';
+  if (ios) msg.textContent = 'The iPhone app is coming soon. Until then, create in Safari with the web app. It works just like the app.';
+})();
+</script>
+</body>
+</html>
