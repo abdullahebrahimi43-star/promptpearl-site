@@ -133,6 +133,17 @@
   </div>
 </section>
 
+<!-- SHOWCASE (pictures load live from the server: the newest trending templates) -->
+<section id="showcase" class="wrap section showcase" hidden>
+  <div class="head">
+    <p class="eyebrow">Made with PromptPearl AI</p>
+    <h2>People, places and <em>pure imagination</em></h2>
+    <p class="sub">Fashion photos, business headshots, anime heroes, fantasy queens and cartoon characters — every picture here was made by PromptPearl from one sentence.</p>
+  </div>
+  <div class="masonry" id="masonry"></div>
+  <div class="cta center" style="margin-top:34px"><a class="btn btn-grad btn-lg" href="{{WEB_APP}}">Make your own <span aria-hidden="true">→</span></a></div>
+</section>
+
 <!-- CARTOON STUDIO -->
 <section id="cartoon" class="wrap section split">
   <div class="split-copy">
@@ -267,6 +278,17 @@
 
 <script>
 (function () {
+  // Live gallery: the newest template pictures, straight from the PromptPearl server.
+  fetch('https://promptpearl-api.onrender.com/v1/showcase').then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+    var items = d && d.items ? d.items.slice(0, 16) : [];
+    if (items.length < 4) return;
+    var box = document.getElementById('masonry');
+    box.innerHTML = items.map(function (it) {
+      var t = String(it.title).replace(/[&<>"]/g, '');
+      return '<figure class="m-item"><img src="' + it.url + '" alt="' + t + ', made with PromptPearl AI" loading="lazy"><figcaption>' + t + '</figcaption></figure>';
+    }).join('');
+    document.getElementById('showcase').hidden = false;
+  }).catch(function () {});
   var els = document.querySelectorAll('.reveal');
   if (!('IntersectionObserver' in window)) { els.forEach(function (e) { e.classList.add('in'); }); return; }
   var io = new IntersectionObserver(function (entries) {
