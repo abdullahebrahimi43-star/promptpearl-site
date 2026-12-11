@@ -11,7 +11,7 @@ ROOT = pathlib.Path(__file__).parent
 SUPPORT = "support@promptpearl.app"
 COMPANY = "PrimeEdge Solutions LLC"
 EFFECTIVE = "November 4, 2026"
-PLAY_LIVE = False
+PLAY_LIVE = True
 PLAY_URL = "https://play.google.com/store/apps/details?id=com.primeedge.promptpearl"
 WEB_APP = "/app/"
 NAV = [("privacy.html", "Privacy"), ("terms.html", "Terms"), ("content-policy.html", "Content Policy"),
